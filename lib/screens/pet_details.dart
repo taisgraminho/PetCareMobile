@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:fl_chart/fl_chart.dart';
+
 import 'package:petcare/screens/pet_screen.dart';
 import 'package:petcare/services/cuidado_services.dart';
+import 'package:petcare/services/peso_services.dart';
+import 'package:petcare/services/pet_services.dart';
 
 import '../models/pet.dart';
 import '../models/cuidado.dart';
+import '../models/regist_peso.dart';
 import '../widgets/cuidado_card.dart';
-import '../services/pet_services.dart';
 
 class PetDetailsScreen extends StatefulWidget {
   final Pet pet;
@@ -18,30 +22,66 @@ class PetDetailsScreen extends StatefulWidget {
 
 class _PetDetailsScreenState extends State<PetDetailsScreen> {
   final CuidadoService _service = CuidadoService();
-
-  final TextEditingController _tituloController = TextEditingController();
-
-  final TextEditingController _descricaoController = TextEditingController();
+  final RegistroPesoService _pesoService = RegistroPesoService();
+  final PetService _petService = PetService();
 
   List<Cuidado> _cuidados = [];
+  List<RegistroPeso> _registrosPeso = [];
+
   bool _carregando = true;
+  bool _carregandoPesos = true;
 
   @override
   void initState() {
     super.initState();
     _carregarCuidados();
+    _carregarPesos();
   }
 
-  @override
-  void dispose() {
-    _tituloController.dispose();
-    _descricaoController.dispose();
-    super.dispose();
+  String _formatarData(DateTime data) {
+    return '${data.day.toString().padLeft(2, '0')}/'
+        '${data.month.toString().padLeft(2, '0')}/'
+        '${data.year}';
   }
+
+  String _calcularIdade(DateTime nascimento) {
+    final hoje = DateTime.now();
+
+    int anos = hoje.year - nascimento.year;
+    int meses = hoje.month - nascimento.month;
+
+    if (hoje.day < nascimento.day) {
+      meses--;
+    }
+
+    if (meses < 0) {
+      anos--;
+      meses += 12;
+    }
+
+    if (anos <= 0) {
+      if (meses <= 0) return 'Menos de 1 mês';
+
+      return '$meses ${meses == 1 ? 'mês' : 'meses'}';
+    }
+
+    if (meses == 0) {
+      return '$anos ${anos == 1 ? 'ano' : 'anos'}';
+    }
+
+    return '$anos ${anos == 1 ? 'ano' : 'anos'} e '
+        '$meses ${meses == 1 ? 'mês' : 'meses'}';
+  }
+
+  // ============================================================
+  // CARREGAR CUIDADOS
+  // ============================================================
 
   Future<void> _carregarCuidados() async {
     try {
       final lista = await _service.getCuidadosPorPet(widget.pet.id);
+
+      lista.sort((a, b) => b.data.compareTo(a.data));
 
       if (!mounted) return;
 
@@ -52,7 +92,9 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     } catch (e) {
       if (!mounted) return;
 
-      setState(() => _carregando = false);
+      setState(() {
+        _carregando = false;
+      });
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Erro ao carregar cuidados.')),
@@ -60,9 +102,45 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
+  // ============================================================
+  // CARREGAR PESAGENS
+  // ============================================================
+
+  Future<void> _carregarPesos() async {
+    try {
+      final lista = await _pesoService.getRegistrosPorPet(widget.pet.id);
+
+      if (!mounted) return;
+
+      lista.sort((a, b) => a.data.compareTo(b.data));
+
+      setState(() {
+        _registrosPeso = lista;
+        _carregandoPesos = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _carregandoPesos = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Erro ao carregar histórico de peso.')),
+      );
+    }
+  }
+
+  // ============================================================
+  // EXCLUIR CUIDADO
+  // ============================================================
+
   Future<void> _excluirCuidado(Cuidado cuidado) async {
     try {
       await _service.deleteCuidado(cuidado.id);
+
+      if (!mounted) return;
+
       await _carregarCuidados();
     } catch (e) {
       if (!mounted) return;
@@ -73,215 +151,517 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
+  // ============================================================
+  // FORMULÁRIO DE CUIDADOS
+  // ============================================================
+
   Future<void> _mostrarFormulario([Cuidado? cuidado]) async {
-    _tituloController.text = cuidado?.titulo ?? '';
-    _descricaoController.text = cuidado?.descricao ?? '';
+    final tituloController = TextEditingController(text: cuidado?.titulo ?? '');
+
+    final descricaoController = TextEditingController(
+      text: cuidado?.descricao ?? '',
+    );
 
     String tipo = cuidado?.tipo ?? 'Vacina';
+
     DateTime data = cuidado?.data ?? DateTime.now();
+
     DateTime? proximaData = cuidado?.proximaData;
+
+    TimeOfDay horarioLembrete = proximaData != null
+        ? TimeOfDay(hour: proximaData.hour, minute: proximaData.minute)
+        : const TimeOfDay(hour: 9, minute: 0);
 
     final formKey = GlobalKey<FormState>();
 
-    final resultado = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, atualizarDialog) {
-            return AlertDialog(
-              title: Text(cuidado == null ? 'Novo cuidado' : 'Editar cuidado'),
-              content: SingleChildScrollView(
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextFormField(
-                        controller: _tituloController,
-                        decoration: const InputDecoration(labelText: 'Título'),
-                        validator: (valor) {
-                          if (valor == null || valor.trim().isEmpty) {
-                            return 'Informe o título.';
-                          }
-                          return null;
-                        },
-                      ),
+    bool? resultado;
 
-                      DropdownButtonFormField<String>(
-                        value: tipo,
-                        decoration: const InputDecoration(labelText: 'Tipo'),
-                        items: ['Vacina', 'Consulta', 'Medicamento', 'Outro']
-                            .map(
-                              (item) => DropdownMenuItem(
-                                value: item,
-                                child: Text(item),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (valor) {
-                          if (valor != null) {
-                            atualizarDialog(() => tipo = valor);
-                          }
-                        },
-                      ),
+    // Guarda a rota para aguardar o término da animação.
+    ModalRoute<dynamic>? rotaDialogo;
 
-                      TextFormField(
-                        controller: _descricaoController,
-                        decoration: const InputDecoration(
-                          labelText: 'Descrição',
+    try {
+      resultado = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          rotaDialogo = ModalRoute.of(dialogContext);
+
+          return StatefulBuilder(
+            builder: (context, atualizarDialog) {
+              return AlertDialog(
+                title: Text(
+                  cuidado == null ? 'Novo cuidado' : 'Editar cuidado',
+                ),
+                content: SingleChildScrollView(
+                  child: Form(
+                    key: formKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextFormField(
+                          controller: tituloController,
+                          decoration: const InputDecoration(
+                            labelText: 'Título',
+                          ),
+                          validator: (valor) {
+                            if (valor == null || valor.trim().isEmpty) {
+                              return 'Informe o título.';
+                            }
+
+                            return null;
+                          },
                         ),
-                      ),
 
-                      const SizedBox(height: 12),
-
-                      TextButton.icon(
-                        onPressed: () async {
-                          final selecionada = await showDatePicker(
-                            context: context,
-                            initialDate: data,
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime(2100),
-                          );
-
-                          if (selecionada != null) {
-                            atualizarDialog(() {
-                              data = selecionada;
-                            });
-                          }
-                        },
-                        icon: const Icon(Icons.calendar_today),
-                        label: Text(
-                          'Data: ${data.day}/${data.month}/${data.year}',
+                        DropdownButtonFormField<String>(
+                          value: tipo,
+                          decoration: const InputDecoration(labelText: 'Tipo'),
+                          items: ['Vacina', 'Consulta', 'Medicamento', 'Outro']
+                              .map((item) {
+                                return DropdownMenuItem<String>(
+                                  value: item,
+                                  child: Text(item),
+                                );
+                              })
+                              .toList(),
+                          onChanged: (valor) {
+                            if (valor != null) {
+                              atualizarDialog(() {
+                                tipo = valor;
+                              });
+                            }
+                          },
                         ),
-                      ),
 
-                      TextButton.icon(
-                        onPressed: () async {
-                          final selecionada = await showDatePicker(
-                            context: context,
-                            initialDate: proximaData ?? DateTime.now(),
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime(2100),
-                          );
-
-                          if (selecionada != null) {
-                            atualizarDialog(() {
-                              proximaData = selecionada;
-                            });
-                          }
-                        },
-                        icon: const Icon(Icons.notifications),
-                        label: Text(
-                          proximaData == null
-                              ? 'Definir próxima data'
-                              : 'Próxima: ${proximaData!.day}/${proximaData!.month}/${proximaData!.year}',
+                        TextFormField(
+                          controller: descricaoController,
+                          decoration: const InputDecoration(
+                            labelText: 'Descrição',
+                          ),
                         ),
-                      ),
-                    ],
+
+                        const SizedBox(height: 12),
+
+                        TextButton.icon(
+                          onPressed: () async {
+                            final selecionada = await showDatePicker(
+                              context: context,
+                              initialDate: data,
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime(2100),
+                            );
+
+                            if (selecionada != null) {
+                              atualizarDialog(() {
+                                data = selecionada;
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_today),
+                          label: Text('Data: ${_formatarData(data)}'),
+                        ),
+
+                        TextButton.icon(
+                          onPressed: () async {
+                            final selecionada = await showDatePicker(
+                              context: context,
+                              initialDate: proximaData ?? DateTime.now(),
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime(2100),
+                            );
+
+                            if (selecionada != null) {
+                              atualizarDialog(() {
+                                proximaData = DateTime(
+                                  selecionada.year,
+                                  selecionada.month,
+                                  selecionada.day,
+                                  horarioLembrete.hour,
+                                  horarioLembrete.minute,
+                                );
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.notifications),
+                          label: Text(
+                            proximaData == null
+                                ? 'Definir próxima data'
+                                : 'Próxima: ${_formatarData(proximaData!)}',
+                          ),
+                        ),
+
+                        TextButton.icon(
+                          onPressed: () async {
+                            final selecionado = await showTimePicker(
+                              context: context,
+                              initialTime: horarioLembrete,
+                            );
+
+                            if (selecionado != null) {
+                              atualizarDialog(() {
+                                horarioLembrete = selecionado;
+
+                                if (proximaData != null) {
+                                  proximaData = DateTime(
+                                    proximaData!.year,
+                                    proximaData!.month,
+                                    proximaData!.day,
+                                    horarioLembrete.hour,
+                                    horarioLembrete.minute,
+                                  );
+                                }
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.access_time),
+                          label: Text(
+                            'Horário do lembrete: '
+                            '${horarioLembrete.format(context)}',
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Navigator.pop(dialogContext, false);
-                  },
-                  child: const Text('Cancelar'),
-                ),
+                actions: [
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(dialogContext, false);
+                    },
+                    child: const Text('Cancelar'),
+                  ),
 
-                ElevatedButton(
-                  onPressed: () async {
-                    if (!formKey.currentState!.validate()) {
-                      return;
-                    }
-
-                    final novoCuidado = Cuidado(
-                      id:
-                          cuidado?.id ??
-                          DateTime.now().microsecondsSinceEpoch.toString(),
-                      petId: widget.pet.id,
-                      titulo: _tituloController.text.trim(),
-                      tipo: tipo,
-                      descricao: _descricaoController.text.trim(),
-                      data: data,
-                      proximaData: proximaData,
-                    );
-
-                    try {
-                      if (cuidado == null) {
-                        await _service.addCuidado(novoCuidado);
-                      } else {
-                        await _service.updateCuidado(novoCuidado);
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (!formKey.currentState!.validate()) {
+                        return;
                       }
 
-                      if (dialogContext.mounted) {
+                      final DateTime? dataComHorario = proximaData == null
+                          ? null
+                          : DateTime(
+                              proximaData!.year,
+                              proximaData!.month,
+                              proximaData!.day,
+                              horarioLembrete.hour,
+                              horarioLembrete.minute,
+                            );
+
+                      final novoCuidado = Cuidado(
+                        id:
+                            cuidado?.id ??
+                            DateTime.now().microsecondsSinceEpoch.toString(),
+                        petId: widget.pet.id,
+                        titulo: tituloController.text.trim(),
+                        tipo: tipo,
+                        descricao: descricaoController.text.trim(),
+                        data: data,
+                        proximaData: dataComHorario,
+                      );
+
+                      try {
+                        if (cuidado == null) {
+                          await _service.addCuidado(novoCuidado);
+                        } else {
+                          await _service.updateCuidado(novoCuidado);
+                        }
+
+                        if (!dialogContext.mounted) return;
+
                         FocusManager.instance.primaryFocus?.unfocus();
 
                         Navigator.of(dialogContext).pop(true);
-                      }
-                    } catch (e) {
-                      if (dialogContext.mounted) {
+                      } catch (e) {
+                        if (!dialogContext.mounted) return;
+
                         ScaffoldMessenger.of(dialogContext).showSnackBar(
                           const SnackBar(
                             content: Text('Erro ao salvar cuidado.'),
                           ),
                         );
                       }
-                    }
-                  },
-                  child: const Text('Salvar'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
+                    },
+                    child: const Text('Salvar'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      // Aguarda o fechamento completo do diálogo.
+      if (rotaDialogo != null) {
+        await rotaDialogo!.completed;
+      }
 
-    if (resultado == true) {
+      tituloController.dispose();
+      descricaoController.dispose();
+    }
+
+    if (resultado == true && mounted) {
       await _carregarCuidados();
     }
   }
 
-  Future<void> _editarPet() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => PetFormScreen(pet: widget.pet)),
-    );
+  // ============================================================
+  // FORMULÁRIO DE PESO
+  // ============================================================
 
-    if (mounted) {
-      setState(() {});
+  Future<void> _mostrarFormularioPeso() async {
+    final pesoController = TextEditingController();
+
+    DateTime data = DateTime.now();
+
+    final formKey = GlobalKey<FormState>();
+
+    bool? resultado;
+
+    ModalRoute<dynamic>? rotaDialogo;
+
+    try {
+      resultado = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          rotaDialogo = ModalRoute.of(dialogContext);
+
+          return StatefulBuilder(
+            builder: (context, atualizarDialog) {
+              return AlertDialog(
+                title: const Text('Registrar peso'),
+                content: SingleChildScrollView(
+                  child: Form(
+                    key: formKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextFormField(
+                          controller: pesoController,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Peso',
+                            suffixText: 'kg',
+                            border: OutlineInputBorder(),
+                          ),
+                          validator: (valor) {
+                            final peso = double.tryParse(
+                              (valor ?? '').replaceAll(',', '.'),
+                            );
+
+                            if (peso == null || peso <= 0) {
+                              return 'Informe um peso válido.';
+                            }
+
+                            return null;
+                          },
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        TextButton.icon(
+                          onPressed: () async {
+                            final selecionada = await showDatePicker(
+                              context: context,
+                              initialDate: data,
+                              firstDate: widget.pet.nascimento,
+                              lastDate: DateTime.now(),
+                            );
+
+                            if (selecionada != null) {
+                              atualizarDialog(() {
+                                data = selecionada;
+                              });
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_month),
+                          label: Text('Data: ${_formatarData(data)}'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(dialogContext, false);
+                    },
+                    child: const Text('Cancelar'),
+                  ),
+
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (!formKey.currentState!.validate()) {
+                        return;
+                      }
+
+                      final peso = double.parse(
+                        pesoController.text.replaceAll(',', '.'),
+                      );
+
+                      final registro = RegistroPeso(
+                        id: DateTime.now().microsecondsSinceEpoch.toString(),
+                        petId: widget.pet.id,
+                        peso: peso,
+                        data: data,
+                      );
+
+                      try {
+                        await _pesoService.addRegistro(registro);
+
+                        widget.pet.peso = peso;
+
+                        await _petService.updatePet(widget.pet);
+
+                        if (!dialogContext.mounted) return;
+
+                        FocusManager.instance.primaryFocus?.unfocus();
+
+                        Navigator.pop(dialogContext, true);
+                      } catch (e) {
+                        if (!dialogContext.mounted) return;
+
+                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                          const SnackBar(
+                            content: Text('Erro ao salvar pesagem.'),
+                          ),
+                        );
+                      }
+                    },
+                    child: const Text('Salvar peso'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      // Não descarta o controller enquanto o campo está montado.
+      if (rotaDialogo != null) {
+        await rotaDialogo!.completed;
+      }
+
+      pesoController.dispose();
+    }
+
+    if (resultado == true && mounted) {
+      await _carregarPesos();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pesagem registrada com sucesso!')),
+      );
     }
   }
 
-  Future<void> _excluirPet() async {
+  // ============================================================
+  // EXCLUIR PESO
+  // ============================================================
+
+  Future<void> _excluirPeso(RegistroPeso registro) async {
     final confirmar = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Excluir pet?'),
-        content: Text(
-          'Deseja excluir ${widget.pet.nome} e todo seu histórico?',
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Excluir pesagem?'),
+        content: const Text(
+          'Deseja remover este registro do histórico de peso?',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () {
+              Navigator.pop(dialogContext, false);
+            },
             child: const Text('Cancelar'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () {
+              Navigator.pop(dialogContext, true);
+            },
             child: const Text('Excluir'),
           ),
         ],
       ),
     );
 
-    if (confirmar != true) return;
+    if (confirmar != true || !mounted) return;
 
     try {
-      final petService = PetService();
+      await _pesoService.deleteRegistro(registro.id);
 
-      await petService.deletePet(widget.pet.id);
+      if (!mounted) return;
+
+      await _carregarPesos();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Pesagem excluída.')));
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Erro ao excluir pesagem.')));
+    }
+  }
+
+  // ============================================================
+  // EDITAR PET
+  // ============================================================
+
+  Future<void> _editarPet() async {
+    final resultado = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (context) => PetFormScreen(pet: widget.pet)),
+    );
+
+    if (resultado == true && mounted) {
+      setState(() {});
+    }
+  }
+
+  // ============================================================
+  // EXCLUIR PET
+  // ============================================================
+
+  Future<void> _excluirPet() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Excluir pet?'),
+        content: Text(
+          'Deseja excluir ${widget.pet.nome} e todo seu histórico?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext, false);
+            },
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true || !mounted) return;
+
+    try {
+      await _petService.deletePet(widget.pet.id);
+
       await _service.deleteCuidadosPorPet(widget.pet.id);
+
+      final registros = await _pesoService.getRegistrosPorPet(widget.pet.id);
+
+      for (final registro in registros) {
+        await _pesoService.deleteRegistro(registro.id);
+      }
 
       if (!mounted) return;
 
@@ -294,24 +674,388 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Erro ao excluir cadastro do pet')),
+        const SnackBar(content: Text('Erro ao excluir cadastro do pet.')),
       );
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  // ============================================================
+  // RESUMO DO PET
+  // ============================================================
+
+  Widget _construirResumo() {
     final pet = widget.pet;
 
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                const CircleAvatar(
+                  radius: 30,
+                  child: Icon(Icons.pets, size: 32),
+                ),
+
+                const SizedBox(width: 14),
+
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        pet.nome,
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+
+                      Text('${pet.especie} • ${pet.raca}'),
+
+                      Text(
+                        'Nascimento: ${_formatarData(pet.nascimento)}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+
+            const Divider(height: 28),
+
+            Row(
+              children: [
+                Expanded(
+                  child: _itemResumo(
+                    'Idade',
+                    _calcularIdade(pet.nascimento),
+                    Icons.cake_outlined,
+                  ),
+                ),
+
+                Expanded(
+                  child: _itemResumo(
+                    'Peso atual',
+                    '${pet.peso.toStringAsFixed(1)} kg',
+                    Icons.monitor_weight_outlined,
+                  ),
+                ),
+
+                Expanded(
+                  child: _itemResumo(
+                    'Cuidados',
+                    '${_cuidados.length}',
+                    Icons.health_and_safety_outlined,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _itemResumo(String titulo, String valor, IconData icone) {
+    return Column(
+      children: [
+        Icon(icone, color: Theme.of(context).colorScheme.primary),
+
+        const SizedBox(height: 5),
+
+        Text(
+          valor,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+
+        Text(
+          titulo,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  // ============================================================
+  // GRÁFICO DE EVOLUÇÃO DO PESO
+  // ============================================================
+
+  Widget _construirGraficoPeso() {
+    if (_carregandoPesos) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    if (_registrosPeso.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Icon(Icons.show_chart, size: 42, color: Colors.grey),
+
+            SizedBox(height: 8),
+
+            Text(
+              'Ainda não há pesagens registradas.',
+              textAlign: TextAlign.center,
+            ),
+
+            Text(
+              'Adicione uma pesagem para acompanhar a evolução.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final registros = [..._registrosPeso]
+      ..sort((a, b) => a.data.compareTo(b.data));
+
+    final pontos = registros.asMap().entries.map((entrada) {
+      return FlSpot(entrada.key.toDouble(), entrada.value.peso);
+    }).toList();
+
+    final valores = registros.map((r) => r.peso).toList();
+
+    final menorPeso = valores.reduce((a, b) => a < b ? a : b);
+
+    final maiorPeso = valores.reduce((a, b) => a > b ? a : b);
+
+    final diferenca = maiorPeso - menorPeso;
+
+    final margem = diferenca == 0 ? 1.0 : diferenca * 0.25;
+
+    return SizedBox(
+      height: 230,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 16, right: 16, bottom: 8),
+        child: LineChart(
+          LineChartData(
+            minX: 0,
+
+            maxX: registros.length > 1 ? (registros.length - 1).toDouble() : 1,
+
+            minY: (menorPeso - margem).clamp(0.0, double.infinity),
+
+            maxY: maiorPeso + margem,
+
+            gridData: FlGridData(show: true, drawVerticalLine: false),
+
+            borderData: FlBorderData(show: false),
+
+            lineTouchData: LineTouchData(
+              touchTooltipData: LineTouchTooltipData(
+                getTooltipItems: (spots) {
+                  return spots.map((spot) {
+                    final indice = spot.x.toInt();
+
+                    if (indice < 0 || indice >= registros.length) {
+                      return null;
+                    }
+
+                    final registro = registros[indice];
+
+                    return LineTooltipItem(
+                      '${registro.peso.toStringAsFixed(1)} kg\n'
+                      '${_formatarData(registro.data)}',
+                      const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    );
+                  }).toList();
+                },
+              ),
+            ),
+
+            titlesData: FlTitlesData(
+              topTitles: const AxisTitles(
+                sideTitles: SideTitles(showTitles: false),
+              ),
+
+              rightTitles: const AxisTitles(
+                sideTitles: SideTitles(showTitles: false),
+              ),
+
+              leftTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  reservedSize: 42,
+                  getTitlesWidget: (valor, meta) {
+                    return Text(
+                      valor.toStringAsFixed(1),
+                      style: const TextStyle(fontSize: 10),
+                    );
+                  },
+                ),
+              ),
+
+              bottomTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  reservedSize: 35,
+                  interval: registros.length > 1
+                      ? (registros.length / 4).ceilToDouble()
+                      : 1,
+                  getTitlesWidget: (valor, meta) {
+                    final indice = valor.toInt();
+
+                    if (indice < 0 || indice >= registros.length) {
+                      return const SizedBox.shrink();
+                    }
+
+                    final data = registros[indice].data;
+
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        '${data.day}/${data.month}',
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+
+            lineBarsData: [
+              LineChartBarData(
+                spots: pontos,
+                isCurved: true,
+                color: Theme.of(context).colorScheme.primary,
+                barWidth: 3,
+                isStrokeCapRound: true,
+
+                dotData: FlDotData(show: true),
+
+                belowBarData: BarAreaData(
+                  show: true,
+                  color: Theme.of(context).colorScheme.primary
+                      .withOpacity(0.12),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
+  // HISTÓRICO DE PESAGENS
+  // ============================================================
+
+  Widget _construirHistoricoPesos() {
+    if (_carregandoPesos || _registrosPeso.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final registros = [..._registrosPeso]
+      ..sort((a, b) => b.data.compareTo(a.data));
+
+    return Column(
+      children: registros.map((registro) {
+        return ListTile(
+          leading: const CircleAvatar(
+            child: Icon(Icons.monitor_weight_outlined),
+          ),
+
+          title: Text('${registro.peso.toStringAsFixed(1)} kg'),
+
+          subtitle: Text(_formatarData(registro.data)),
+
+          trailing: IconButton(
+            tooltip: 'Excluir pesagem',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _excluirPeso(registro),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  // ============================================================
+  // HISTÓRICO DE CUIDADOS
+  // ============================================================
+
+  Widget _construirHistoricoCuidados() {
+    if (_carregando) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    if (_cuidados.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(20),
+        child: Center(child: Text('Nenhum cuidado registrado.')),
+      );
+    }
+
+    return Column(
+      children: _cuidados.map((cuidado) {
+        return CuidadoCard(
+          cuidado: cuidado,
+          onEditar: () => _mostrarFormulario(cuidado),
+          onExcluir: () => _excluirCuidado(cuidado),
+        );
+      }).toList(),
+    );
+  }
+
+  // ============================================================
+  // TÍTULOS DAS SEÇÕES
+  // ============================================================
+
+  Widget _tituloSecao(String titulo, {Widget? acao}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              titulo,
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+            ),
+          ),
+
+          if (acao != null) acao,
+        ],
+      ),
+    );
+  }
+
+  // ============================================================
+  // TELA PRINCIPAL
+  // ============================================================
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(pet.nome),
+        title: Text(widget.pet.nome),
         actions: [
           IconButton(
             onPressed: _editarPet,
             icon: const Icon(Icons.edit),
             tooltip: 'Editar pet',
           ),
+
           IconButton(
             onPressed: _excluirPet,
             icon: const Icon(Icons.delete),
@@ -319,67 +1063,48 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Card(
-            margin: const EdgeInsets.all(16),
-            child: ListTile(
-              leading: const CircleAvatar(
-                radius: 28,
-                child: Icon(Icons.pets, size: 30),
-              ),
-              title: Text(
-                pet.nome,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 20,
-                ),
-              ),
-              subtitle: Text(
-                '${pet.especie} • ${pet.raca}\nPeso: ${pet.peso} kg',
+
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _construirResumo(),
+
+            _tituloSecao(
+              'Evolução do peso',
+              acao: TextButton.icon(
+                onPressed: _mostrarFormularioPeso,
+                icon: const Icon(Icons.add),
+                label: const Text('Registrar'),
               ),
             ),
-          ),
 
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Histórico de cuidados',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            Card(
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: _construirGraficoPeso(),
               ),
             ),
-          ),
 
-          Expanded(
-            child: _carregando
-                ? const Center(child: CircularProgressIndicator())
-                : _cuidados.isEmpty
-                ? const Center(child: Text('Nenhum cuidado registrado'))
-                : ListView.builder(
-                    itemCount: _cuidados.length,
-                    itemBuilder: (context, index) {
-                      final cuidado = _cuidados[index];
+            _tituloSecao('Histórico de pesagens'),
 
-                      return CuidadoCard(
-                        cuidado: cuidado,
-                        onEditar: () {
-                          _mostrarFormulario(cuidado);
-                        },
-                        onExcluir: () {
-                          _excluirCuidado(cuidado);
-                        },
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _mostrarFormulario(),
-        icon: const Icon(Icons.add),
-        label: const Text('Novo cuidado'),
+            _construirHistoricoPesos(),
+
+            _tituloSecao(
+              'Histórico de cuidados',
+              acao: TextButton.icon(
+                onPressed: _mostrarFormulario,
+                icon: const Icon(Icons.add),
+                label: const Text('Novo cuidado'),
+              ),
+            ),
+
+            _construirHistoricoCuidados(),
+
+            const SizedBox(height: 24),
+          ],
+        ),
       ),
     );
   }
