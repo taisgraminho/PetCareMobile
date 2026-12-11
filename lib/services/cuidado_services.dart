@@ -49,7 +49,7 @@ class CuidadoService {
     );
 
     if (index == -1) {
-      throw Exception('Cuidado não encontrado.');
+      throw Exception('Cuidado não encontrado');
     }
 
     cuidados[index] = cuidadoAtualizado;
