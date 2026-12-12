@@ -11,6 +11,10 @@ import '../models/cuidado.dart';
 import '../models/regist_peso.dart';
 import '../widgets/cuidado_card.dart';
 
+const Color roxo = Color(0xFF7656A5);
+const Color fundo = Color(0xFFF8F6FB);
+const Color textoEscuro = Color(0xFF302642);
+
 class PetDetailsScreen extends StatefulWidget {
   final Pet pet;
 
@@ -73,9 +77,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
         '$meses ${meses == 1 ? 'mês' : 'meses'}';
   }
 
-  // ============================================================
-  // CARREGAR CUIDADOS
-  // ============================================================
+  // carrega a lista de cuidados do pet
 
   Future<void> _carregarCuidados() async {
     try {
@@ -102,9 +104,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
-  // ============================================================
-  // CARREGAR PESAGENS
-  // ============================================================
+  // carrega a lista de registros de peso do pet
 
   Future<void> _carregarPesos() async {
     try {
@@ -131,9 +131,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
-  // ============================================================
-  // EXCLUIR CUIDADO
-  // ============================================================
+  // exclui um cuidado do pet
 
   Future<void> _excluirCuidado(Cuidado cuidado) async {
     try {
@@ -151,9 +149,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
-  // ============================================================
-  // FORMULÁRIO DE CUIDADOS
-  // ============================================================
+  // formulário de cadastro/edição de cuidado
 
   Future<void> _mostrarFormulario([Cuidado? cuidado]) async {
     final tituloController = TextEditingController(text: cuidado?.titulo ?? '');
@@ -176,7 +172,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
 
     bool? resultado;
 
-    // Guarda a rota para aguardar o término da animação.
+    // Guarda a rota para aguardar o término da animação
     ModalRoute<dynamic>? rotaDialogo;
 
     try {
@@ -402,9 +398,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
-  // ============================================================
-  // FORMULÁRIO DE PESO
-  // ============================================================
+  // formulário de registro de peso do pet
 
   Future<void> _mostrarFormularioPeso() async {
     final pesoController = TextEditingController();
@@ -536,7 +530,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
         },
       );
     } finally {
-      // Não descarta o controller enquanto o campo está montado.
+      // Não descarta o controller enquanto o campo está montado
       if (rotaDialogo != null) {
         await rotaDialogo!.completed;
       }
@@ -555,9 +549,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
-  // ============================================================
-  // EXCLUIR PESO
-  // ============================================================
+  // exclui um registro de peso do pet
 
   Future<void> _excluirPeso(RegistroPeso registro) async {
     final confirmar = await showDialog<bool>(
@@ -606,10 +598,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
-  // ============================================================
-  // EDITAR PET
-  // ============================================================
-
+  // editar cadastro pet
   Future<void> _editarPet() async {
     final resultado = await Navigator.push<bool>(
       context,
@@ -621,9 +610,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
-  // ============================================================
-  // EXCLUIR PET
-  // ============================================================
+  // excluir cadastro pet
 
   Future<void> _excluirPet() async {
     final confirmar = await showDialog<bool>(
@@ -679,112 +666,159 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     }
   }
 
-  // ============================================================
-  // RESUMO DO PET
-  // ============================================================
+  // resumo do pet com idade, peso e quantidade de cuidados
 
   Widget _construirResumo() {
     final pet = widget.pet;
 
-    return Card(
+    return Container(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                const CircleAvatar(
-                  radius: 30,
-                  child: Icon(Icons.pets, size: 32),
-                ),
-
-                const SizedBox(width: 14),
-
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        pet.nome,
-                        style: const TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-
-                      Text('${pet.especie} • ${pet.raca}'),
-
-                      Text(
-                        'Nascimento: ${_formatarData(pet.nascimento)}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-
-            const Divider(height: 28),
-
-            Row(
-              children: [
-                Expanded(
-                  child: _itemResumo(
-                    'Idade',
-                    _calcularIdade(pet.nascimento),
-                    Icons.cake_outlined,
-                  ),
-                ),
-
-                Expanded(
-                  child: _itemResumo(
-                    'Peso atual',
-                    '${pet.peso.toStringAsFixed(1)} kg',
-                    Icons.monitor_weight_outlined,
-                  ),
-                ),
-
-                Expanded(
-                  child: _itemResumo(
-                    'Cuidados',
-                    '${_cuidados.length}',
-                    Icons.health_and_safety_outlined,
-                  ),
-                ),
-              ],
-            ),
-          ],
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF896BB5), Color(0xFF68498F)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: roxo.withValues(alpha: 0.18),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 65,
+                height: 65,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Icon(Icons.pets, color: Colors.white, size: 36),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pet.nome,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      '${pet.especie} • ${pet.raca}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      'Nascimento: ${_formatarData(pet.nascimento)}',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(17),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final largura = constraints.maxWidth / 3;
+
+                return Row(
+                  children: [
+                    SizedBox(
+                      width: largura,
+                      child: _itemResumo(
+                        'Idade',
+                        _calcularIdade(pet.nascimento),
+                        Icons.cake_outlined,
+                      ),
+                    ),
+                    SizedBox(
+                      width: largura,
+                      child: _itemResumo(
+                        'Peso atual',
+                        '${pet.peso.toStringAsFixed(1)} kg',
+                        Icons.monitor_weight_outlined,
+                      ),
+                    ),
+                    SizedBox(
+                      width: largura,
+                      child: _itemResumo(
+                        'Cuidados',
+                        '${_cuidados.length}',
+                        Icons.health_and_safety_outlined,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _itemResumo(String titulo, String valor, IconData icone) {
-    return Column(
-      children: [
-        Icon(icone, color: Theme.of(context).colorScheme.primary),
-
-        const SizedBox(height: 5),
-
-        Text(
-          valor,
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-
-        Text(
-          titulo,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Column(
+        children: [
+          Icon(icone, color: Colors.white, size: 23),
+          const SizedBox(height: 7),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              valor,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            titulo,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
+          ),
+        ],
+      ),
     );
   }
 
-  // ============================================================
-  // GRÁFICO DE EVOLUÇÃO DO PESO
-  // ============================================================
+  // gráfico de evolução do peso do pet
 
   Widget _construirGraficoPeso() {
     if (_carregandoPesos) {
@@ -953,9 +987,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     );
   }
 
-  // ============================================================
-  // HISTÓRICO DE PESAGENS
-  // ============================================================
+  // histórico de registros de peso do pet
 
   Widget _construirHistoricoPesos() {
     if (_carregandoPesos || _registrosPeso.isEmpty) {
@@ -986,9 +1018,7 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     );
   }
 
-  // ============================================================
-  // HISTÓRICO DE CUIDADOS
-  // ============================================================
+  // histórico de cuidados do pet
 
   Widget _construirHistoricoCuidados() {
     if (_carregando) {
@@ -1018,92 +1048,165 @@ class _PetDetailsScreenState extends State<PetDetailsScreen> {
     );
   }
 
-  // ============================================================
-  // TÍTULOS DAS SEÇÕES
-  // ============================================================
+  // título de seção
 
   Widget _tituloSecao(String titulo, {Widget? acao}) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+      padding: const EdgeInsets.fromLTRB(18, 22, 18, 10),
       child: Row(
         children: [
           Expanded(
             child: Text(
               titulo,
-              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: textoEscuro,
+              ),
             ),
           ),
-
           if (acao != null) acao,
         ],
       ),
     );
   }
 
-  // ============================================================
   // TELA PRINCIPAL
-  // ============================================================
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: fundo,
       appBar: AppBar(
-        title: Text(widget.pet.nome),
+        backgroundColor: fundo,
+        foregroundColor: textoEscuro,
+        elevation: 0,
+        title: Text(
+          widget.pet.nome,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
         actions: [
           IconButton(
             onPressed: _editarPet,
-            icon: const Icon(Icons.edit),
+            icon: const Icon(Icons.edit_outlined),
             tooltip: 'Editar pet',
           ),
-
           IconButton(
             onPressed: _excluirPet,
-            icon: const Icon(Icons.delete),
+            icon: const Icon(Icons.delete_outline),
             tooltip: 'Excluir pet',
           ),
         ],
       ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _construirResumo(),
 
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _construirResumo(),
-
-            _tituloSecao(
-              'Evolução do peso',
-              acao: TextButton.icon(
-                onPressed: _mostrarFormularioPeso,
-                icon: const Icon(Icons.add),
-                label: const Text('Registrar'),
+              _tituloSecao(
+                'Evolução do peso',
+                acao: TextButton.icon(
+                  onPressed: _mostrarFormularioPeso,
+                  icon: const Icon(Icons.add, size: 19),
+                  label: const Text('Registrar'),
+                ),
               ),
-            ),
 
-            Card(
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.035),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
                 child: _construirGraficoPeso(),
               ),
-            ),
 
-            _tituloSecao('Histórico de pesagens'),
+              _tituloSecao('Histórico de pesagens'),
 
-            _construirHistoricoPesos(),
-
-            _tituloSecao(
-              'Histórico de cuidados',
-              acao: TextButton.icon(
-                onPressed: _mostrarFormulario,
-                icon: const Icon(Icons.add),
-                label: const Text('Novo cuidado'),
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: _carregandoPesos
+                    ? const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    : _registrosPeso.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Center(
+                          child: Text(
+                            'Nenhuma pesagem registrada ainda.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.black54),
+                          ),
+                        ),
+                      )
+                    : _construirHistoricoPesos(),
               ),
-            ),
 
-            _construirHistoricoCuidados(),
+              _tituloSecao(
+                'Histórico de cuidados',
+                acao: TextButton.icon(
+                  onPressed: () => _mostrarFormulario(),
+                  icon: const Icon(Icons.add, size: 19),
+                  label: const Text('Novo cuidado'),
+                ),
+              ),
 
-            const SizedBox(height: 24),
-          ],
+              if (_carregando)
+                const Padding(
+                  padding: EdgeInsets.all(25),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_cuidados.isEmpty)
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.all(25),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Column(
+                    children: [
+                      Icon(Icons.favorite_border, size: 38, color: roxo),
+                      SizedBox(height: 10),
+                      Text(
+                        'Nenhum cuidado registrado',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: textoEscuro,
+                        ),
+                      ),
+                      SizedBox(height: 5),
+                      Text(
+                        'Adicione vacinas, consultas e medicamentos.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.black54),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                _construirHistoricoCuidados(),
+            ],
+          ),
         ),
       ),
     );
